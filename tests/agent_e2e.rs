@@ -127,6 +127,41 @@ async fn falls_back_to_next_model_when_rate_limited() {
     assert_eq!(agent.client.active_model(), "busy");
 }
 
+#[tokio::test]
+async fn falls_back_when_model_is_gone_404() {
+    // Free models get retired: the provider answers 404 for the configured
+    // default. The turn must move to the fallback, not fail outright, and
+    // must not waste retries on a model that no longer exists.
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_partial_json(json!({"model":"gone"})))
+        .respond_with(ResponseTemplate::new(404).set_body_string(
+            r#"{"error":{"message":"No endpoints found for gone","code":404}}"#,
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_partial_json(json!({"model":"backup"})))
+        .respond_with(sse(sse_text("hi from backup")))
+        .mount(&server)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Settings::load(&dir.path().canonicalize().unwrap()).unwrap();
+    s.base_url = server.uri();
+    s.model = "gone".into();
+    s.fallback_models = vec!["backup".into()];
+    let mut agent = Agent::new(s).unwrap();
+    let outcome = agent.run_turn("hello").await.unwrap();
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!(agent.messages.last().unwrap().content.as_deref(), Some("hi from backup"));
+    assert_eq!(agent.client.active_model(), "backup");
+
+    let reqs = server.received_requests().await.unwrap();
+    let gone_hits = reqs.iter().filter(|r| String::from_utf8_lossy(&r.body).contains("\"gone\"")).count();
+    assert_eq!(gone_hits, 1, "404 must not be retried against the same model");
+}
+
 fn settings_for(server: &MockServer, root: &std::path::Path) -> Settings {
     let mut s = Settings::load(root).unwrap();
     s.base_url = server.uri();

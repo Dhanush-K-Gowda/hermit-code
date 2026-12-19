@@ -156,8 +156,18 @@ impl Client {
             if !retryable {
                 let text = res.unwrap().text().await.unwrap_or_default();
                 let code = status.unwrap().as_u16();
+                // OpenRouter also uses 404 for "no endpoints that support
+                // tool use"; that means switch to text tools, not fallback.
                 if tools.is_some() && super::text_tools::is_tools_unsupported(code, &text) {
                     return Err(anyhow!(ToolsUnsupported(model.to_string())));
+                }
+                // Any other 404 means the model id is gone (free models get
+                // retired). Retrying it is pointless; use the next fallback.
+                if code == 404 {
+                    return Err(anyhow!(Retryable(format!(
+                        "404 from {model} (model not found): {}",
+                        short(&text)
+                    ))));
                 }
                 bail!("{} from {model}: {}", status.unwrap(), short(&text));
             }

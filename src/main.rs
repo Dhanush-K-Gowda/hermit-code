@@ -11,7 +11,7 @@ struct Cli {
     /// Run a single task non-interactively and exit
     #[arg(short, long)]
     prompt: Option<String>,
-    /// Model id (e.g. poolside/laguna-s-2.1:free)
+    /// Model id (e.g. z-ai/glm-5.3:free)
     #[arg(short, long)]
     model: Option<String>,
     /// Workspace directory (default: current directory)

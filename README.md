@@ -11,7 +11,7 @@
   <a href="https://github.com/Dhanush-K-Gowda/hermit-code/actions/workflows/ci.yml"><img src="https://github.com/Dhanush-K-Gowda/hermit-code/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/Dhanush-K-Gowda/hermit-code/releases/latest"><img src="https://img.shields.io/github/v/release/Dhanush-K-Gowda/hermit-code?color=EC4899" alt="Release"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS | Linux">
-  <img src="https://img.shields.io/badge/binary-~4%20MB-FFA662" alt="~4 MB binary">
+  <img src="https://img.shields.io/badge/binary-~6%20MB-FFA662" alt="~6 MB binary">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
 </p>
 
@@ -34,29 +34,18 @@ macOS (Apple Silicon and Intel) and Linux (x86_64 and ARM64, static binaries). T
 
 ## What it looks like
 
-```
-❯ fix the failing test
+<p align="center">
+  <img src="assets/demo.gif" alt="hermit fixing a failing test: grep, edit, run tests, verify" width="820">
+</p>
 
-● Grep fn add
-  └ 1 match
-● Edit src/lib.rs
-  └ src/lib.rs +1 -1
-    -pub fn add(a: i32, b: i32) -> i32 { a - b }
-    +pub fn add(a: i32, b: i32) -> i32 { a + b }
-● Run cargo test --quiet
-  └ exit code 0
-◆ Fixed `add`: it subtracted instead of adding. Tests pass.
-● Verify cargo check --all-targets --quiet && cargo test --quiet
-  ✓ checks passed
-── 5 steps · 876 tokens · 8.9s
-```
+<sub>Real hermit run against a scripted mock model (same harness as the e2e tests), so the demo is reproducible without an API key. The edit, test run and verification are real.</sub>
 
 ## Features
 
 | | |
 |---|---|
 | ✅ **Checks that it works** | After every change it runs your build and tests, and sends failures back to the model until they pass |
-| 🪶 **Tiny and fast** | One ~4 MB Rust binary, ~5 MB of memory, starts instantly. No Node, Python or TUI framework |
+| 🪶 **Tiny and fast** | One ~6 MB Rust binary, ~5 MB of memory, starts instantly. No Node, Python or TUI framework |
 | 🆓 **Free models** | OpenRouter free models out of the box, with automatic fallback when one is rate-limited. Any OpenAI-compatible API works |
 | 🧭 **Plan mode** | Read-only investigation that ends with a plan you approve before anything changes |
 | 🔎 **Sub-agents** | The model hands broad codebase searches to a read-only `explore` helper, so your context stays small |
@@ -98,8 +87,8 @@ In the REPL, type `/` to see every command. Press → or Tab to accept a suggest
 Optional. Put it in `~/.config/hermit/config.toml` (global) or `.hermit.toml` (per project).
 
 ```toml
-model = "poolside/laguna-s-2.1:free"
-fallback_models = ["nvidia/nemotron-3-super-120b-a12b:free", "google/gemma-4-31b-it:free"]
+model = "z-ai/glm-5.3:free"
+fallback_models = ["nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"]
 vision_model = "google/gemma-4-31b-it:free"   # for images when the main model can't see
 verify_cmd = "cargo test"                     # override auto-detection
 allow_commands = ["make test"]                # run without asking
@@ -202,7 +191,7 @@ For broad questions ("where is auth handled?", "what would this change touch?") 
 <summary><b>Install options</b></summary>
 
 ```sh
-curl -fsSL …/install.sh | HERMIT_VERSION=v0.1.0 sh              # specific version
+curl -fsSL …/install.sh | HERMIT_VERSION=v0.2.0 sh              # specific version
 curl -fsSL …/install.sh | HERMIT_INSTALL_DIR=/usr/local/bin sh  # other location
 cargo install --git https://github.com/Dhanush-K-Gowda/hermit-code  # from source
 ```
@@ -215,7 +204,7 @@ The script checks the SHA-256 checksum and installs to `~/.local/bin`. **Uninsta
 ```sh
 cargo test                     # unit + end-to-end tests (mock model server)
 cargo clippy --all-targets
-git tag v0.1.1 && git push origin v0.1.1   # release: builds and publishes binaries
+git tag v0.2.0 && git push origin v0.2.0   # release: builds and publishes binaries
 ```
 
 <details>
