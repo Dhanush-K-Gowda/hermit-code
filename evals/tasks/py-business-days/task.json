@@ -1,0 +1,7 @@
+{
+  "id": "py-business-days",
+  "title": "Fix add_business_days",
+  "category": "bugfix",
+  "prompt": "Fix `add_business_days` in dates.py so the failing unit tests pass. Do not change the tests.",
+  "verify": "python3 -m unittest discover -s tests -q"
+}

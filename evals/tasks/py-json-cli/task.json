@@ -1,0 +1,7 @@
+{
+  "id": "py-json-cli",
+  "title": "Implement JSON summary CLI",
+  "category": "cli",
+  "prompt": "Implement transform.py: read a JSON array of objects with numeric 'amount' and string 'category' from stdin, print a JSON object mapping category -> total amount (rounded to 2dp), keys sorted. Empty input array prints {}.",
+  "verify": "python3 \"$EVAL_TASK_DIR/verify/check.py\""
+}

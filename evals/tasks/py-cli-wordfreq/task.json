@@ -1,0 +1,7 @@
+{
+  "id": "py-cli-wordfreq",
+  "title": "Fix wordfreq CLI",
+  "category": "cli",
+  "prompt": "Fix wordfreq.py: it should read a text file path argument, count words case-insensitively, and print the top N (flag --top N, default 3) as 'word count' lines sorted by count desc then word asc. Currently --top and case handling are wrong.",
+  "verify": "python3 \"$EVAL_TASK_DIR/verify/check.py\""
+}

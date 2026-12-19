@@ -1,0 +1,7 @@
+{
+  "id": "py-interval-merge",
+  "title": "Implement merge_intervals",
+  "category": "add-function",
+  "prompt": "Implement `merge_intervals(intervals)` in intervals.py: input list of [start,end] pairs (unsorted, may overlap/touch), return merged sorted list of [start,end] lists. Touching intervals merge.",
+  "verify": "python3 \"$EVAL_TASK_DIR/verify/check.py\""
+}

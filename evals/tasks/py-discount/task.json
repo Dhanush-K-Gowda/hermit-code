@@ -1,0 +1,7 @@
+{
+  "id": "py-discount",
+  "title": "Fix tiered discount rounding",
+  "category": "bugfix",
+  "prompt": "Fix `final_price` in pricing.py so the failing unit tests pass. Do not change the tests.",
+  "verify": "python3 -m unittest discover -s tests -q"
+}

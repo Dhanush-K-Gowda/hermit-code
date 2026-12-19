@@ -1,0 +1,7 @@
+{
+  "id": "shell-backup",
+  "title": "Fix backup script quoting",
+  "category": "cli",
+  "prompt": "Fix backup.sh so it copies every file from the source dir (arg 1) to the dest dir (arg 2, created if missing), including filenames with spaces, and exits non-zero if the source does not exist.",
+  "verify": "bash \"$EVAL_TASK_DIR/verify/check.sh\""
+}

@@ -1,0 +1,7 @@
+{
+  "id": "rust-multi-file-stats",
+  "title": "Fix cross-module stats crate",
+  "category": "multi-file",
+  "prompt": "This crate does not compile / pass tests. Fix the code across src/lib.rs and src/stats.rs so `cargo test` passes. Do not change the tests.",
+  "verify": "cargo test --offline --quiet"
+}

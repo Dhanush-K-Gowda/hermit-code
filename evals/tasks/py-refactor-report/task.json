@@ -1,0 +1,7 @@
+{
+  "id": "py-refactor-report",
+  "title": "Extract duplicated report formatting",
+  "category": "refactor",
+  "prompt": "Refactor report.py: the three report functions duplicate the same row-formatting logic. Extract a single helper used by all three, preserving exact output. Tests must still pass and the duplicated format string must appear only once.",
+  "verify": "python3 -m unittest discover -s tests -q && python3 \"$EVAL_TASK_DIR/verify/check.py\""
+}

@@ -1,0 +1,7 @@
+{
+  "id": "py-cache-ttl",
+  "title": "Fix TTL cache expiry",
+  "category": "bugfix",
+  "prompt": "Fix TTLCache in ttlcache.py so the failing unit tests pass: an entry expires exactly ttl seconds after being set (get at t == set_time + ttl is a miss). Do not change the tests.",
+  "verify": "python3 -m unittest discover -s tests -q"
+}

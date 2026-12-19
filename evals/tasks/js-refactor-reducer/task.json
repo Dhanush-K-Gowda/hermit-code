@@ -1,0 +1,7 @@
+{
+  "id": "js-refactor-reducer",
+  "title": "Extract duplicated reducer logic",
+  "category": "refactor",
+  "prompt": "Refactor src/reducer.js: ADD_ITEM and RESTOCK duplicate the same find-or-insert logic. Extract one helper used by both, preserving behaviour. Tests must pass and the duplicated findIndex expression must appear only once.",
+  "verify": "node --test && node \"$EVAL_TASK_DIR/verify/check.mjs\""
+}
