@@ -5,9 +5,9 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
-pub const DEFAULT_MODEL: &str = "poolside/laguna-s-2.1:free";
+pub const DEFAULT_MODEL: &str = "z-ai/glm-5.3:free";
 pub const DEFAULT_FALLBACKS: &[&str] = &[
-    "nvidia/nemotron-3-super-120b-a12b:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "google/gemma-4-31b-it:free",
 ];
 
