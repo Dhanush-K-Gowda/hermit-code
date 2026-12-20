@@ -67,6 +67,7 @@ hermit -c                               # continue the latest session here
 hermit --resume <id>                    # resume a specific session, from any folder
 hermit -m google/gemma-4-31b-it:free    # pick a model
 hermit --yolo                           # don't ask before running commands
+hermit -p "task" --json                 # one-shot + JSON summary line (outcome, steps, tokens)
 ```
 
 In the REPL, type `/` to see every command. Press → or Tab to accept a suggestion.
@@ -198,6 +199,18 @@ cargo install --git https://github.com/Dhanush-K-Gowda/hermit-code  # from sourc
 
 The script checks the SHA-256 checksum and installs to `~/.local/bin`. **Uninstall:** `rm ~/.local/bin/hermit`, plus `rm -rf ~/.config/hermit` to remove config, memory and sessions. Windows isn't supported.
 </details>
+
+## Evals
+
+[`evals/`](evals/) is a 20-task benchmark (bugfix, add-function, refactor,
+multi-file, CLI across Rust/Python/JS/shell): hermit runs each task headless
+per model, and a task passes only if its verify command exits 0 in the edited
+directory. Fallbacks are disabled during evals so results are attributable to
+the model under test. First result (2026-12-21):
+`z-ai/glm-5.3:free` passed **20/20**, median 21 s and ~12k tokens per task;
+other models pending. See [evals/README.md](evals/README.md) for methodology,
+caveats and how to run it (free OpenRouter key, or a local Ollama via
+`--base-url`).
 
 ## Development
 

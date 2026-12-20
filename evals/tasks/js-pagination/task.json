@@ -1,0 +1,7 @@
+{
+  "id": "js-pagination",
+  "title": "Fix paginate off-by-one",
+  "category": "bugfix",
+  "prompt": "Fix `paginate` in src/paginate.js so the tests pass (1-based pages, correct totalPages, out-of-range page returns empty items). Do not change the tests.",
+  "verify": "node --test"
+}

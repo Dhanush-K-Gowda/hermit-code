@@ -1,0 +1,7 @@
+{
+  "id": "js-event-emitter",
+  "title": "Implement EventEmitter",
+  "category": "add-function",
+  "prompt": "Implement EventEmitter in src/emitter.js with on(event, fn), off(event, fn), once(event, fn) and emit(event, ...args) calling listeners in registration order. once listeners fire only on the first emit.",
+  "verify": "node \"$EVAL_TASK_DIR/verify/check.mjs\""
+}

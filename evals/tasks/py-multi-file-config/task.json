@@ -1,0 +1,7 @@
+{
+  "id": "py-multi-file-config",
+  "title": "Fix settings type across modules",
+  "category": "multi-file",
+  "prompt": "The tests fail because of an inconsistency between settings.py and client.py. Fix the code (not the tests) so `python3 -m unittest discover -s tests` passes. Timeout must end up numeric seconds.",
+  "verify": "python3 -m unittest discover -s tests -q"
+}

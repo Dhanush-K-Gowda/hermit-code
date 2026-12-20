@@ -1,0 +1,7 @@
+{
+  "id": "js-retry",
+  "title": "Fix async retry",
+  "category": "bugfix",
+  "prompt": "Fix `retry` in src/retry.js so the tests pass: it must await fn, retry on rejection up to `attempts` total tries, and rethrow the last error. Do not change the tests.",
+  "verify": "node --test"
+}

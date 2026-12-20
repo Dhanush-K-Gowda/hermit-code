@@ -1,0 +1,7 @@
+{
+  "id": "js-debounce",
+  "title": "Fix debounce trailing call",
+  "category": "bugfix",
+  "prompt": "Fix `debounce` in src/debounce.js so the tests pass: it must not call fn immediately, must collapse rapid calls, and must invoke with the latest arguments after the wait. Do not change the tests.",
+  "verify": "node --test"
+}

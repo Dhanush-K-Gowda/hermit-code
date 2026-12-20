@@ -1,0 +1,7 @@
+{
+  "id": "py-csv-parse",
+  "title": "Fix quoted CSV field parsing",
+  "category": "bugfix",
+  "prompt": "Fix `parse_line` in csvparse.py so the failing unit tests pass (quoted fields, commas inside quotes, escaped double-quotes). Do not change the tests.",
+  "verify": "python3 -m unittest discover -s tests -q"
+}

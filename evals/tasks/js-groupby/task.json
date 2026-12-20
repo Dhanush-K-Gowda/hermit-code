@@ -1,0 +1,7 @@
+{
+  "id": "js-groupby",
+  "title": "Implement groupBy",
+  "category": "add-function",
+  "prompt": "Implement `groupBy(items, keyFn)` in src/groupby.js returning a plain object mapping key -> array of items, preserving encounter order.",
+  "verify": "node \"$EVAL_TASK_DIR/verify/check.mjs\""
+}

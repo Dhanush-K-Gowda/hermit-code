@@ -41,6 +41,9 @@ struct Cli {
     /// Start in plan mode: read-only investigation that ends with a plan to approve
     #[arg(long)]
     plan: bool,
+    /// With -p, print a final machine-readable JSON summary line (outcome, steps, tokens)
+    #[arg(long)]
+    json: bool,
 }
 
 fn main() {
@@ -102,6 +105,19 @@ async fn run(cli: Cli) -> Result<i32> {
             agent.save_session();
             hermit::repl::resume_hint(&agent);
             let outcome = outcome?;
+            if cli.json {
+                let name = match outcome {
+                    Outcome::Done => "done",
+                    Outcome::Verified => "verified",
+                    Outcome::VerifyFailed => "verify_failed",
+                    Outcome::Cancelled => "cancelled",
+                    Outcome::StepLimit => "step_limit",
+                };
+                println!(
+                    "{{\"outcome\":\"{name}\",\"steps\":{},\"prompt_tokens\":{},\"completion_tokens\":{}}}",
+                    agent.model_calls, agent.prompt_tokens, agent.completion_tokens
+                );
+            }
             if agent.plan_mode && outcome == Outcome::Done {
                 println!("{}", hermit::ui::dim("plan only, nothing changed. To implement it: hermit -c -p \"go ahead\""));
             }

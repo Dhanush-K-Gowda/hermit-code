@@ -1,0 +1,12 @@
+import assert from 'node:assert';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+const { EventEmitter } = await import(pathToFileURL(join(process.cwd(), 'src/emitter.js')).href);
+const e = new EventEmitter(); const seen = [];
+const a = x => seen.push('a' + x);
+e.on('go', a); e.once('go', x => seen.push('once' + x));
+e.emit('go', 1); e.emit('go', 2);
+assert.deepEqual(seen, ['a1','once1','a2']);
+e.off('go', a); e.emit('go', 3);
+assert.deepEqual(seen, ['a1','once1','a2']);
+console.log('ok');

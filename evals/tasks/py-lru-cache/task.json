@@ -1,0 +1,7 @@
+{
+  "id": "py-lru-cache",
+  "title": "Implement LRUCache",
+  "category": "add-function",
+  "prompt": "Implement LRUCache in lru.py per the docstring: get/put in O(1)-ish, evict least-recently-used at capacity, get returns -1 on miss and refreshes recency.",
+  "verify": "python3 \"$EVAL_TASK_DIR/verify/check.py\""
+}
