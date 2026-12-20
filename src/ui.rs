@@ -142,6 +142,22 @@ pub fn clear_status() {
     STATUS.with(|st| *st.borrow_mut() = None);
 }
 
+/// Live-only output (model thinking, tool-argument progress) is drawn on a TTY only,
+/// so `-p`/`--json` output and pipes stay clean.
+pub fn live() -> bool {
+    color()
+}
+
+/// Stream a piece of the model's thinking, dimmed.
+pub fn thinking_text(s: &str) {
+    stream_text(&dim(s));
+}
+
+/// Redraw a one-line progress indicator in place.
+pub fn progress_line(s: &str) {
+    stream_text(&format!("\r\x1b[2K{}", dim(s)));
+}
+
 /// Show a spinner with elapsed time while `fut` runs. It stops drawing once `stop` is set
 /// (e.g. when streamed text starts) and clears its line when `fut` completes.
 pub async fn spin<F: Future>(label: &str, stop: &Cell<bool>, fut: F) -> F::Output {

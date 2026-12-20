@@ -1,6 +1,6 @@
 //! Streaming OpenAI-compatible chat-completions client with retry and model fallback.
 
-use super::sse::{Accumulator, SseParser};
+use super::sse::{Accumulator, Delta, SseParser};
 use super::types::{Message, Usage};
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::StreamExt;
@@ -8,6 +8,20 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
+
+/// Longest silence allowed mid-reply from a cloud provider.
+const CLOUD_READ_TIMEOUT: Duration = Duration::from_secs(180);
+/// Local servers can go silent far longer: Ollama sends a tool call only once it is
+/// complete, so a small model writing a whole file sends nothing for minutes.
+const LOCAL_READ_TIMEOUT: Duration = Duration::from_secs(900);
+
+fn http_client(read_timeout: Duration) -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(read_timeout)
+        .pool_max_idle_per_host(1)
+        .build()?)
+}
 
 pub struct Completion {
     pub message: Message,
@@ -23,6 +37,9 @@ pub struct Client {
     pub fallback_models: Vec<String>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
+    /// `Some(false)` asks reasoning models not to think (`reasoning_effort: "none"`);
+    /// `None`/`Some(true)` leaves the model's default.
+    pub think: Option<bool>,
     /// Retries per model on 429/5xx before falling back to the next model.
     pub retries: u32,
     /// Index into [model, fallbacks…] to try first. Moves to a fallback that worked after
@@ -40,23 +57,35 @@ pub struct ModelInfo {
 
 impl Client {
     pub fn new(base_url: &str, api_key: Option<String>, model: String) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(180))
-            .pool_max_idle_per_host(1)
-            .build()?;
         Ok(Self {
-            http,
+            http: http_client(CLOUD_READ_TIMEOUT)?,
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key,
             model,
             fallback_models: Vec::new(),
             temperature: None,
             max_tokens: None,
+            think: None,
             retries: 3,
             preferred: Cell::new(0),
             catalog: RefCell::new(None),
         })
+    }
+
+    /// Point the client at a different endpoint (e.g. a local server):
+    /// new base URL and key, no fallback chain, cached catalog forgotten.
+    pub fn set_endpoint(&mut self, base_url: &str, api_key: Option<String>) {
+        self.base_url = base_url.trim_end_matches('/').to_string();
+        self.api_key = api_key;
+        self.fallback_models = Vec::new();
+        self.preferred.set(0);
+        *self.catalog.borrow_mut() = None;
+    }
+
+    /// Allow the long silences of a local server (see `LOCAL_READ_TIMEOUT`).
+    pub fn set_local_timeouts(&mut self) -> Result<()> {
+        self.http = http_client(LOCAL_READ_TIMEOUT)?;
+        Ok(())
     }
 
     /// Switch the primary model and forget any sticky fallback.
@@ -74,12 +103,13 @@ impl Client {
         std::iter::once(&self.model).chain(self.fallback_models.iter())
     }
 
-    /// Send the conversation and stream the reply. `on_text` receives text deltas as they arrive.
+    /// Send the conversation and stream the reply. `on_delta` receives text, thinking and
+    /// tool-argument progress as it arrives.
     pub async fn chat(
         &self,
         messages: &[Message],
         tools: Option<&Value>,
-        on_text: &mut dyn FnMut(&str),
+        on_delta: &mut dyn FnMut(Delta),
     ) -> Result<Completion> {
         let models: Vec<&String> = self.chain().collect();
         let start = self.preferred.get().min(models.len() - 1);
@@ -87,7 +117,7 @@ impl Client {
         for k in 0..models.len() {
             let i = (start + k) % models.len();
             let model = models[i];
-            match self.chat_with_model(model, messages, tools, on_text).await {
+            match self.chat_with_model(model, messages, tools, on_delta).await {
                 Ok(c) => {
                     if i != start {
                         self.preferred.set(i);
@@ -110,7 +140,7 @@ impl Client {
         model: &str,
         messages: &[Message],
         tools: Option<&Value>,
-        on_text: &mut dyn FnMut(&str),
+        on_delta: &mut dyn FnMut(Delta),
     ) -> Result<Completion> {
         let mut body = json!({
             "model": model,
@@ -127,6 +157,9 @@ impl Client {
         }
         if let Some(m) = self.max_tokens {
             body["max_tokens"] = json!(m);
+        }
+        if self.think == Some(false) {
+            body["reasoning_effort"] = json!("none");
         }
         let body = serde_json::to_vec(&body)?;
 
@@ -192,8 +225,8 @@ impl Client {
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.context("stream interrupted")?;
             parser.feed(&chunk, |data| {
-                if let Some(t) = acc.apply(data)? {
-                    on_text(&t);
+                if let Some(d) = acc.apply(data)? {
+                    on_delta(d);
                 }
                 Ok(())
             })?;
@@ -260,9 +293,20 @@ impl Client {
         model: &str,
         messages: &[Message],
         tools: Option<&Value>,
-        on_text: &mut dyn FnMut(&str),
+        on_delta: &mut dyn FnMut(Delta),
     ) -> Result<Completion> {
-        self.chat_with_model(model, messages, tools, on_text).await
+        self.chat_with_model(model, messages, tools, on_delta).await
+    }
+
+    /// Every model id the endpoint reports (local servers list what is loaded).
+    pub async fn list_models(&self) -> Result<Vec<String>> {
+        let cat = self.catalog().await;
+        if cat.is_empty() {
+            bail!("could not fetch the model list from {}", self.base_url);
+        }
+        let mut out: Vec<String> = cat.iter().map(|m| m.id.clone()).collect();
+        out.sort();
+        Ok(out)
     }
 
     /// List free models; with `tools_only`, only those with native tool calling.

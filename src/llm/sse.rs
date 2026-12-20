@@ -38,6 +38,22 @@ struct PartialCall {
     id: String,
     name: String,
     arguments: String,
+    /// Character count of `arguments`, kept so progress doesn't rescan a growing file.
+    arg_chars: usize,
+}
+
+/// One piece of a streamed reply, for live display.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Delta {
+    /// Answer text (kept in the message).
+    Text(String),
+    /// Model reasoning (`reasoning` from Ollama/OpenRouter, `reasoning_content` from
+    /// llama.cpp/vLLM/DeepSeek). Shown live, never kept in the message, so it isn't
+    /// sent back to the model and doesn't eat the context budget.
+    Thinking(String),
+    /// A tool call's arguments are streaming in (e.g. a whole file for write_file):
+    /// the tool's name and how many argument characters have arrived so far.
+    ToolArgs { name: String, chars: usize },
 }
 
 /// Accumulates streamed chat-completion chunks into one assistant message.
@@ -51,8 +67,8 @@ pub struct Accumulator {
 }
 
 impl Accumulator {
-    /// Apply one `data:` payload. Returns any text delta for live display.
-    pub fn apply(&mut self, data: &str) -> Result<Option<String>> {
+    /// Apply one `data:` payload. Returns what to show live, if anything.
+    pub fn apply(&mut self, data: &str) -> Result<Option<Delta>> {
         if data == "[DONE]" {
             self.done = true;
             return Ok(None);
@@ -77,6 +93,7 @@ impl Accumulator {
         let Some(delta) = choice.get("delta") else {
             return Ok(None);
         };
+        let mut args_grew = None;
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
             for (pos, c) in calls.iter().enumerate() {
                 let idx = c.get("index").and_then(Value::as_u64).map_or(pos, |i| i as usize);
@@ -93,17 +110,29 @@ impl Accumulator {
                     }
                     if let Some(a) = f.get("arguments").and_then(Value::as_str) {
                         p.arguments.push_str(a);
+                        p.arg_chars += a.chars().count();
+                        if !a.is_empty() {
+                            args_grew = Some(idx);
+                        }
                     }
                 }
             }
         }
-        match delta.get("content").and_then(Value::as_str) {
-            Some(t) if !t.is_empty() => {
-                self.content.push_str(t);
-                Ok(Some(t.to_string()))
-            }
-            _ => Ok(None),
+        if let Some(t) = delta.get("content").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            self.content.push_str(t);
+            return Ok(Some(Delta::Text(t.to_string())));
         }
+        let reasoning = ["reasoning", "reasoning_content"]
+            .iter()
+            .find_map(|k| delta.get(*k).and_then(Value::as_str).filter(|t| !t.is_empty()));
+        if let Some(t) = reasoning {
+            return Ok(Some(Delta::Thinking(t.to_string())));
+        }
+        if let Some(idx) = args_grew {
+            let p = &self.calls[idx];
+            return Ok(Some(Delta::ToolArgs { name: p.name.clone(), chars: p.arg_chars }));
+        }
+        Ok(None)
     }
 
     pub fn into_message(self) -> Message {
@@ -135,7 +164,7 @@ mod tests {
         let mut text = String::new();
         for c in chunks {
             p.feed(c.as_bytes(), |d| {
-                if let Some(t) = acc.apply(d)? {
+                if let Some(Delta::Text(t)) = acc.apply(d)? {
                     text.push_str(&t);
                 }
                 Ok(())
@@ -172,6 +201,27 @@ mod tests {
         assert_eq!(m.tool_calls[0].function.arguments, "{\"path\":\"x\"}");
         assert_eq!(m.tool_calls[1].id, "b");
         assert_eq!(m.tool_calls[1].function.arguments, "{\"pattern\":\"y\"}");
+    }
+
+    #[test]
+    fn reasoning_is_shown_but_not_kept() {
+        let mut acc = Accumulator::default();
+        let ollama = acc.apply("{\"choices\":[{\"delta\":{\"content\":\"\",\"reasoning\":\"Hmm\"}}]}").unwrap();
+        assert_eq!(ollama, Some(Delta::Thinking("Hmm".into())));
+        let llamacpp = acc.apply("{\"choices\":[{\"delta\":{\"reasoning_content\":\", ok\"}}]}").unwrap();
+        assert_eq!(llamacpp, Some(Delta::Thinking(", ok".into())));
+        let text = acc.apply("{\"choices\":[{\"delta\":{\"content\":\"Hi!\"}}]}").unwrap();
+        assert_eq!(text, Some(Delta::Text("Hi!".into())));
+        assert_eq!(acc.into_message().content.as_deref(), Some("Hi!"));
+    }
+
+    #[test]
+    fn tool_argument_progress_is_reported() {
+        let mut acc = Accumulator::default();
+        let start = "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"write_file\",\"arguments\":\"\"}}]}}]}";
+        assert_eq!(acc.apply(start).unwrap(), None);
+        let more = "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"path\\\"\"}}]}}]}";
+        assert_eq!(acc.apply(more).unwrap(), Some(Delta::ToolArgs { name: "write_file".into(), chars: 7 }));
     }
 
     #[test]

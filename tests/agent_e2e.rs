@@ -61,7 +61,11 @@ async fn edits_then_fixes_until_verification_passes() {
         max_tokens: None,
         tool_mode: hermit::config::ToolMode::Auto,
         vision_model: None,
+        think: None,
+        show_thinking: true,
         yolo: true,
+        local: false,
+        context_budget_set: false,
     };
     let mut agent = Agent::new(settings).unwrap();
     let outcome = agent.run_turn("make the sum correct").await.unwrap();
@@ -503,4 +507,70 @@ fn attach_turns_paths_and_pasted_images_into_placeholders() {
     assert!(images[0].starts_with("data:image/png;base64,"));
     let (text, images) = hermit::repl::attach("no images here", &root, &clip);
     assert_eq!((text.as_str(), images.len()), ("no images here", 0));
+}
+
+#[tokio::test]
+async fn think_false_asks_the_model_not_to_reason() {
+    let server = MockServer::start().await;
+    // Only a request carrying reasoning_effort=none gets an answer; anything else 404s.
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .and(wiremock::matchers::body_partial_json(json!({"reasoning_effort": "none"})))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse_text_chunks("Quick answer.", 2), "text/event-stream"))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = settings_for(&server, dir.path());
+    s.think = Some(false);
+    let mut agent = Agent::new(s).unwrap();
+
+    assert_eq!(agent.run_turn("hi").await.unwrap(), Outcome::Done);
+    assert_eq!(agent.messages.last().unwrap().content.as_deref(), Some("Quick answer."));
+}
+
+/// What Ollama sends when its tool-call parser swallows the model's output.
+fn sse_empty_stop() -> ResponseTemplate {
+    sse(concat!(
+        "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    )
+    .to_string())
+}
+
+#[tokio::test]
+async fn local_empty_reply_retries_with_text_tools() {
+    let server = MockServer::start().await;
+    // Native-tool requests get Ollama's "dropped tool call" reply: nothing at all.
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_string_contains("\"tools\":["))
+        .respond_with(sse_empty_stop())
+        .mount(&server)
+        .await;
+    let call = "<tool_call>\n{\"name\": \"write_file\", \"arguments\": {\"path\": \"t.html\", \"content\": \"<p class=\\\"x\\\">hi</p>\"}}\n</tool_call>";
+    for r in [sse(sse_text_chunks(call, 5)), sse(sse_text("Created t.html."))] {
+        Mock::given(method("POST")).and(path("/chat/completions")).respond_with(r).up_to_n_times(1).mount(&server).await;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut s = settings_for(&server, &root);
+    s.local = true;
+    let mut agent = Agent::new(s).unwrap();
+
+    assert_eq!(agent.run_turn("make t.html").await.unwrap(), Outcome::Done);
+    assert!(agent.text_mode, "switched for the rest of the session");
+    assert_eq!(std::fs::read_to_string(root.join("t.html")).unwrap(), "<p class=\"x\">hi</p>");
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn cloud_empty_reply_is_not_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/chat/completions")).respond_with(sse_empty_stop()).mount(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut agent = Agent::new(settings_for(&server, dir.path())).unwrap();
+
+    assert_eq!(agent.run_turn("hi").await.unwrap(), Outcome::Done);
+    assert!(!agent.text_mode);
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }

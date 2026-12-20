@@ -13,6 +13,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("plan", "[task|off]", "read-only planning; approve the plan before any changes"),
     ("model", "[id]", "show or switch model"),
     ("models", "[all]", "list free OpenRouter models (native tool support, or all)"),
+    ("local", "[model]", "switch to a local model server (Ollama, llama.cpp, LM Studio)"),
     ("todo", "", "show the agent's task list"),
     ("remember", "<fact>", "save a note to this project's HERMIT.md"),
     ("memory", "", "show saved memory"),

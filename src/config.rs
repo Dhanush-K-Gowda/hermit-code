@@ -31,6 +31,11 @@ pub struct FileConfig {
     pub max_tokens: Option<u32>,
     /// "auto" (default), "native" or "text".
     pub tool_mode: Option<String>,
+    /// false asks reasoning models (qwen3, deepseek-r1, …) to skip thinking: faster,
+    /// especially on local models. Default: the model's own default.
+    pub think: Option<bool>,
+    /// Stream the model's thinking to the terminal (default true). Off just hides it.
+    pub show_thinking: Option<bool>,
     /// Model used for turns with images when the main model can't read them.
     pub vision_model: Option<String>,
 }
@@ -41,7 +46,7 @@ impl FileConfig {
             ($($f:ident),*) => { $( if o.$f.is_some() { self.$f = o.$f; } )* };
         }
         take!(base_url, api_key, api_key_env, model, fallback_models, verify_cmd, verify, max_steps,
-              max_fix_attempts, context_budget_tokens, command_timeout_secs, temperature, max_tokens, tool_mode, vision_model);
+              max_fix_attempts, context_budget_tokens, command_timeout_secs, temperature, max_tokens, tool_mode, vision_model, think, show_thinking);
         self.allow_commands.extend(o.allow_commands);
         self
     }
@@ -87,7 +92,15 @@ pub struct Settings {
     pub max_tokens: Option<u32>,
     pub tool_mode: ToolMode,
     pub vision_model: Option<String>,
+    pub think: Option<bool>,
+    pub show_thinking: bool,
     pub yolo: bool,
+    /// True when running against a local server (`--local` / `/local`):
+    /// no API key and no cloud fallback.
+    pub local: bool,
+    /// True when the user set context_budget_tokens in config, so local
+    /// mode's smaller default must not override it.
+    pub context_budget_set: bool,
 }
 
 pub fn config_dir() -> Option<PathBuf> {
@@ -129,13 +142,17 @@ impl Settings {
             allow_commands: fc.allow_commands,
             max_steps: fc.max_steps.unwrap_or(40),
             max_fix_attempts: fc.max_fix_attempts.unwrap_or(3),
+            context_budget_set: fc.context_budget_tokens.is_some(),
             context_budget_tokens: fc.context_budget_tokens.unwrap_or(60_000),
             command_timeout_secs: fc.command_timeout_secs.unwrap_or(120),
             temperature: fc.temperature,
             max_tokens: fc.max_tokens,
             tool_mode: fc.tool_mode.as_deref().unwrap_or("auto").parse()?,
             vision_model: fc.vision_model,
+            think: fc.think,
+            show_thinking: fc.show_thinking.unwrap_or(true),
             yolo: false,
+            local: false,
         })
     }
 }

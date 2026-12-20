@@ -81,6 +81,9 @@ pub fn banner(agent: &Agent) {
     let s = &agent.settings;
     let verify = agent.verify_cmd().unwrap_or_else(|| ui::dim("none detected"));
     let mut rows = vec![("model", s.model.clone()), ("dir", ui::tilde(&s.root)), ("verify", verify)];
+    if s.local {
+        rows.push(("endpoint", format!("{} (local, no cloud fallback)", s.base_url)));
+    }
     if agent.plan_mode {
         rows.push(("mode", ui::accent("plan (read-only)")));
     }
@@ -238,6 +241,23 @@ pub async fn run(agent: &mut Agent, resume_arg: Option<&str>) -> Result<()> {
                     agent.set_model(arg);
                     println!("{}", ui::dim(&format!("model set to {arg}")));
                 }
+                "local" => {
+                    let want = (!arg.is_empty()).then_some(arg);
+                    match crate::local::apply(&mut agent.settings, want).await {
+                        Ok(c) => {
+                            agent.sync_local();
+                            ui::success(&format!(
+                                "local mode: {} via {} ({}) · context budget {} tokens · no cloud fallback",
+                                c.model, c.server_name, c.base_url, c.context_budget_tokens
+                            ));
+                        }
+                        Err(e) => ui::error(&format!("{e:#}")),
+                    }
+                }
+                "models" if agent.settings.local => match agent.client.list_models().await {
+                    Ok(ms) => ms.iter().for_each(|m| println!("  {m}")),
+                    Err(e) => ui::error(&format!("{e:#}")),
+                },
                 "models" => match agent.client.list_free_models(arg != "all").await {
                     Ok(ms) => ms.iter().for_each(|m| println!("  {m}")),
                     Err(e) => ui::error(&format!("{e:#}")),
