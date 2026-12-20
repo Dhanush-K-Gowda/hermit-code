@@ -136,6 +136,10 @@ fn parse_call(body: &str) -> Option<(String, String)> {
 pub struct StreamFilter {
     pending: String,
     hiding: bool,
+    /// Characters hidden so far in the current block, and its first few hundred
+    /// characters (enough to read the tool's name), for progress display.
+    hidden_chars: usize,
+    hidden_head: String,
 }
 
 impl StreamFilter {
@@ -152,13 +156,16 @@ impl StreamFilter {
                 }
                 // Keep just enough to detect a CLOSE split across chunks.
                 let keep = floor_boundary(&self.pending, self.pending.len().saturating_sub(CLOSE.len() - 1));
-                self.pending.drain(..keep);
+                let hidden: String = self.pending.drain(..keep).collect();
+                self.note_hidden(&hidden);
                 return out;
             }
             if let Some(i) = self.pending.find(OPEN) {
                 out.push_str(&self.pending[..i]);
                 self.pending.drain(..i + OPEN.len());
                 self.hiding = true;
+                self.hidden_chars = 0;
+                self.hidden_head.clear();
                 continue;
             }
             // Hold back a trailing partial "<tool_c…" that might become OPEN.
@@ -170,11 +177,37 @@ impl StreamFilter {
         }
     }
 
+    fn note_hidden(&mut self, hidden: &str) {
+        self.hidden_chars += hidden.chars().count();
+        const HEAD: usize = 300;
+        if self.hidden_head.len() < HEAD {
+            let room = floor_boundary(hidden, (HEAD - self.hidden_head.len()).min(hidden.len()));
+            self.hidden_head.push_str(&hidden[..room]);
+        }
+    }
+
+    /// While a `<tool_call>` block is streaming: the tool's name (once it has arrived)
+    /// and how many characters of the block have been hidden so far.
+    pub fn progress(&self) -> Option<(Option<String>, usize)> {
+        if !self.hiding || self.hidden_chars == 0 {
+            return None;
+        }
+        Some((json_name(&self.hidden_head), self.hidden_chars))
+    }
+
     /// Flush anything held back at the end of the stream.
     pub fn finish(&mut self) -> String {
         let rest = std::mem::take(&mut self.pending);
         if self.hiding { String::new() } else { rest }
     }
+}
+
+/// The value of the first `"name": "…"` in a partial JSON object, if complete.
+fn json_name(head: &str) -> Option<String> {
+    let after = &head[head.find("\"name\"")? + 6..];
+    let after = after.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let end = after.find('"')?;
+    Some(after[..end].to_string()).filter(|n| !n.is_empty())
 }
 
 fn floor_boundary(s: &str, mut i: usize) -> usize {
@@ -195,6 +228,19 @@ pub fn is_tools_unsupported(status: u16, body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_reports_progress_of_a_hidden_call() {
+        let mut f = StreamFilter::default();
+        assert_eq!(f.push("Writing it.\n<tool_call>\n{\"na"), "Writing it.\n");
+        f.push("me\": \"write_file\", \"arguments\": {\"content\": \"");
+        let (name, before) = f.progress().unwrap();
+        assert_eq!(name.as_deref(), Some("write_file"));
+        f.push(&"x".repeat(500));
+        assert!(f.progress().unwrap().1 >= before + 490, "count keeps growing");
+        assert_eq!(f.push("\"}}\n</tool_call>\nDone."), "\nDone.");
+        assert!(f.progress().is_none(), "no progress once the block closes");
+    }
 
     #[test]
     fn parses_blocks_and_keeps_text() {

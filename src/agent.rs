@@ -3,7 +3,7 @@
 use crate::config::{Settings, ToolMode};
 use crate::context;
 use crate::llm::text_tools::{self, StreamFilter};
-use crate::llm::{Client, Message, Role, ToolsUnsupported};
+use crate::llm::{Client, Delta, Message, Role, ToolsUnsupported};
 use crate::markdown::Renderer;
 use crate::session::{self, Session};
 use crate::tools::{self, memory, shell, Tool, ToolCtx};
@@ -113,6 +113,97 @@ async fn cancellable<F: Future>(f: F) -> Option<F::Output> {
     }
 }
 
+/// What the live view of the current reply last printed, so thinking, answer text and
+/// tool-argument progress each start on their own line.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    Nothing,
+    Thinking,
+    Text,
+    Args,
+}
+
+/// Show one streamed piece of a reply: answer text through the Markdown renderer,
+/// thinking dimmed, tool-argument progress as a single line redrawn in place.
+fn show_delta(
+    d: Delta,
+    shown: &mut Shown,
+    started: &Cell<bool>,
+    md: &mut Renderer,
+    filter: &mut StreamFilter,
+    show_thinking: bool,
+) {
+    match d {
+        Delta::Text(t) => {
+            let t = filter.push(&t);
+            if t.is_empty() {
+                // Text-mode tool calls are hidden from the screen; show their progress.
+                if let Some((name, chars)) = filter.progress() {
+                    show_progress(name.as_deref().unwrap_or("tool call"), chars, shown, started, md);
+                }
+                return;
+            }
+            if t.trim().is_empty() && *shown != Shown::Text {
+                return;
+            }
+            match *shown {
+                Shown::Thinking => ui::stream_text("\n\n"),
+                Shown::Args => ui::clear_line(),
+                _ => {}
+            }
+            if *shown != Shown::Text {
+                started.set(false); // let `show` trim leading whitespace of the answer
+            }
+            show(started, md, &t);
+            *shown = Shown::Text;
+        }
+        Delta::Thinking(t) if show_thinking && ui::live() => {
+            if *shown != Shown::Thinking {
+                if t.trim().is_empty() {
+                    return;
+                }
+                if *shown == Shown::Text {
+                    md.finish();
+                }
+                started.set(true); // stop the spinner
+                ui::clear_line();
+                ui::thinking_text("✻ ");
+                ui::thinking_text(t.trim_start());
+            } else {
+                ui::thinking_text(&t);
+            }
+            *shown = Shown::Thinking;
+        }
+        Delta::ToolArgs { name, chars } => show_progress(&name, chars, shown, started, md),
+        _ => {}
+    }
+}
+
+/// Draw (or redraw in place) the "✎ write_file · 1.2k chars" line for a streaming tool call.
+fn show_progress(name: &str, chars: usize, shown: &mut Shown, started: &Cell<bool>, md: &mut Renderer) {
+    if !ui::live() {
+        return;
+    }
+    match *shown {
+        Shown::Thinking => ui::stream_text("\n\n"),
+        Shown::Text => md.finish(),
+        _ => {}
+    }
+    started.set(true); // stop the spinner
+    let size = if chars >= 1000 { format!("{:.1}k", chars as f64 / 1000.0) } else { chars.to_string() };
+    ui::progress_line(&format!("  ✎ {name} · {size} chars"));
+    *shown = Shown::Args;
+}
+
+/// Close the live view of a reply: end a thinking block or clear a progress line.
+fn end_live(shown: Shown) {
+    match shown {
+        Shown::Thinking => ui::stream_text("\n"),
+        Shown::Args => ui::clear_line(),
+        _ => {}
+    }
+}
+
 /// Print streamed reply text through the Markdown renderer, skipping leading whitespace.
 fn show(started: &Cell<bool>, md: &mut Renderer, text: &str) {
     if text.is_empty() {
@@ -137,6 +228,10 @@ impl Agent {
         client.fallback_models = settings.fallback_models.clone();
         client.temperature = settings.temperature;
         client.max_tokens = settings.max_tokens;
+        client.think = settings.think;
+        if settings.local {
+            client.set_local_timeouts()?;
+        }
         let tools = ToolCtx {
             yolo: settings.yolo,
             allow: settings.allow_commands.clone(),
@@ -190,6 +285,9 @@ impl Agent {
     /// (endpoint, model, no key, no fallbacks).
     pub fn sync_local(&mut self) {
         self.client.set_endpoint(&self.settings.base_url.clone(), None);
+        if let Err(e) = self.client.set_local_timeouts() {
+            ui::notice(&format!("couldn't raise the timeout for the local server: {e}"));
+        }
         self.client.set_model(&self.settings.model.clone());
         self.text_mode = self.settings.tool_mode == ToolMode::Text;
     }
@@ -391,7 +489,7 @@ impl Agent {
                 body.push_str(&format!("\nCurrent todo list: {}", serde_json::to_string(&self.tools.todos).unwrap_or_default()));
             }
             req.push(Message::user(body));
-            let mut quiet = |_: &str| {};
+            let mut quiet = |_: Delta| {};
             let chat = self.client.chat(&req, None, &mut quiet);
             match cancellable(ui::spin("compacting context", &Cell::new(false), chat)).await {
                 Some(Ok(c)) if c.message.content.as_deref().is_some_and(|s| !s.trim().is_empty()) => {
@@ -522,7 +620,7 @@ impl Agent {
                 (msgs.as_slice(), Some(&self.explore_defs))
             };
             self.model_calls += 1;
-            let mut quiet = |_: &str| {};
+            let mut quiet = |_: Delta| {};
             let spin_label = format!("exploring · step {}", steps + 1);
             let chat = self.client.chat(m, defs, &mut quiet);
             let c = match cancellable(ui::spin(&spin_label, &Cell::new(false), chat)).await? {
@@ -594,15 +692,18 @@ impl Agent {
             let started = Cell::new(false);
             let mut filter = StreamFilter::default();
             let mut md = Renderer::new();
-            let mut on_text = |t: &str| show(&started, &mut md, &filter.push(t));
+            let mut shown = Shown::Nothing;
+            let show_thinking = self.settings.show_thinking;
+            let mut on_delta = |d: Delta| show_delta(d, &mut shown, &started, &mut md, &mut filter, show_thinking);
             self.model_calls += 1;
             let chat = async {
                 match &route {
-                    Some(m) => self.client.chat_using(m, msgs, tool_defs, &mut on_text).await,
-                    None => self.client.chat(msgs, tool_defs, &mut on_text).await,
+                    Some(m) => self.client.chat_using(m, msgs, tool_defs, &mut on_delta).await,
+                    None => self.client.chat(msgs, tool_defs, &mut on_delta).await,
                 }
             };
             let res = cancellable(ui::spin("thinking", &started, chat)).await;
+            end_live(shown);
             show(&started, &mut md, &filter.finish());
             md.finish();
             let Some(res) = res else {
@@ -625,6 +726,18 @@ impl Agent {
             let mut msg = c.message;
             absorb_text_calls(&mut msg, &format!("t{}_", self.model_calls));
             if msg.content.as_deref().is_none_or(|c| c.trim().is_empty()) && msg.tool_calls.is_empty() {
+                // Ollama parses tool calls out of the model's output itself. When one fails
+                // to parse (typically a write_file whose content is a whole HTML/JS file),
+                // it drops the output and replies with nothing. Text tools bypass its parser:
+                // hermit sends no tool definitions and reads <tool_call> blocks itself.
+                if self.settings.local && self.settings.tool_mode == ToolMode::Auto && !self.text_mode {
+                    ui::notice(&format!(
+                        "{} returned nothing (the local server likely dropped a tool call it couldn't parse) — retrying with text-based tool calls",
+                        c.model
+                    ));
+                    self.text_mode = true;
+                    continue;
+                }
                 ui::notice(&format!("{} returned an empty response", c.model));
                 return Ok(Outcome::Done);
             }

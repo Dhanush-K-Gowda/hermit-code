@@ -9,6 +9,21 @@
   and no cloud fallback. `/local [model]` switches mid-session; `/models`
   lists local models in local mode. Context budget scales to the local
   model's reported window (16k tokens when unreported).
+- Live thinking: reasoning models' thinking streams dimmed (Ollama/OpenRouter
+  `reasoning`, llama.cpp/vLLM/DeepSeek `reasoning_content`) instead of a silent
+  spinner. Never kept in history. `show_thinking = false` hides it;
+  `think = false` asks the model to skip thinking (`reasoning_effort: "none"`).
+- Tool-call progress: while a tool call streams (e.g. `write_file` with a whole
+  file), a `✎ write_file · 1.2k chars` line shows it's still working, in both
+  native and text tool modes.
+
+### Fixed
+
+- Local mode: Ollama silently drops a tool call it can't parse (typically a
+  long `write_file` with HTML/JS content) and returns an empty reply. In local
+  mode hermit now switches to text-based tool calls and retries the turn.
+- Local mode allows 15 minutes of server silence (was 3): Ollama sends a tool
+  call only once it is complete, so writing a large file timed out mid-turn.
 
 ## 0.2.0 — unreleased
 

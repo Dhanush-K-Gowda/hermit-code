@@ -135,6 +135,8 @@ max_fix_attempts = 3           # verify → fix rounds
 context_budget_tokens = 60000  # summarize older turns above this
 command_timeout_secs = 120
 tool_mode = "auto"             # auto | native | text
+think = true                   # false: ask reasoning models (qwen3, deepseek-r1) to skip thinking — much faster locally
+show_thinking = true           # stream the model's thinking (dimmed) while it works
 temperature = 0.2
 max_tokens = 4096
 ```
