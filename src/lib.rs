@@ -4,6 +4,7 @@ pub mod config;
 pub mod context;
 pub mod image;
 pub mod llm;
+pub mod local;
 pub mod markdown;
 pub mod repl;
 pub mod safety;

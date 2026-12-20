@@ -88,6 +88,12 @@ pub struct Settings {
     pub tool_mode: ToolMode,
     pub vision_model: Option<String>,
     pub yolo: bool,
+    /// True when running against a local server (`--local` / `/local`):
+    /// no API key and no cloud fallback.
+    pub local: bool,
+    /// True when the user set context_budget_tokens in config, so local
+    /// mode's smaller default must not override it.
+    pub context_budget_set: bool,
 }
 
 pub fn config_dir() -> Option<PathBuf> {
@@ -129,6 +135,7 @@ impl Settings {
             allow_commands: fc.allow_commands,
             max_steps: fc.max_steps.unwrap_or(40),
             max_fix_attempts: fc.max_fix_attempts.unwrap_or(3),
+            context_budget_set: fc.context_budget_tokens.is_some(),
             context_budget_tokens: fc.context_budget_tokens.unwrap_or(60_000),
             command_timeout_secs: fc.command_timeout_secs.unwrap_or(120),
             temperature: fc.temperature,
@@ -136,6 +143,7 @@ impl Settings {
             tool_mode: fc.tool_mode.as_deref().unwrap_or("auto").parse()?,
             vision_model: fc.vision_model,
             yolo: false,
+            local: false,
         })
     }
 }

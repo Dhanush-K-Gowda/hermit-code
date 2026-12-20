@@ -186,6 +186,14 @@ impl Agent {
         self.session_created = session::now();
     }
 
+    /// Re-point the client at the settings after local mode rewrote them
+    /// (endpoint, model, no key, no fallbacks).
+    pub fn sync_local(&mut self) {
+        self.client.set_endpoint(&self.settings.base_url.clone(), None);
+        self.client.set_model(&self.settings.model.clone());
+        self.text_mode = self.settings.tool_mode == ToolMode::Text;
+    }
+
     pub fn set_model(&mut self, model: &str) {
         self.client.set_model(model);
         self.settings.model = model.to_string();

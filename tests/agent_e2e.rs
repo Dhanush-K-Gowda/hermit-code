@@ -62,6 +62,8 @@ async fn edits_then_fixes_until_verification_passes() {
         tool_mode: hermit::config::ToolMode::Auto,
         vision_model: None,
         yolo: true,
+        local: false,
+        context_budget_set: false,
     };
     let mut agent = Agent::new(settings).unwrap();
     let outcome = agent.run_turn("make the sum correct").await.unwrap();

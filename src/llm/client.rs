@@ -59,6 +59,16 @@ impl Client {
         })
     }
 
+    /// Point the client at a different endpoint (e.g. a local server):
+    /// new base URL and key, no fallback chain, cached catalog forgotten.
+    pub fn set_endpoint(&mut self, base_url: &str, api_key: Option<String>) {
+        self.base_url = base_url.trim_end_matches('/').to_string();
+        self.api_key = api_key;
+        self.fallback_models = Vec::new();
+        self.preferred.set(0);
+        *self.catalog.borrow_mut() = None;
+    }
+
     /// Switch the primary model and forget any sticky fallback.
     pub fn set_model(&mut self, model: &str) {
         self.model = model.to_string();
@@ -263,6 +273,17 @@ impl Client {
         on_text: &mut dyn FnMut(&str),
     ) -> Result<Completion> {
         self.chat_with_model(model, messages, tools, on_text).await
+    }
+
+    /// Every model id the endpoint reports (local servers list what is loaded).
+    pub async fn list_models(&self) -> Result<Vec<String>> {
+        let cat = self.catalog().await;
+        if cat.is_empty() {
+            bail!("could not fetch the model list from {}", self.base_url);
+        }
+        let mut out: Vec<String> = cat.iter().map(|m| m.id.clone()).collect();
+        out.sort();
+        Ok(out)
     }
 
     /// List free models; with `tools_only`, only those with native tool calling.

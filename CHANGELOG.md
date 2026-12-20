@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Local-model mode: `hermit --local [model]` auto-detects Ollama, llama.cpp
+  and LM Studio, picks the best loaded coding model, and runs with no API key
+  and no cloud fallback. `/local [model]` switches mid-session; `/models`
+  lists local models in local mode. Context budget scales to the local
+  model's reported window (16k tokens when unreported).
+
 ## 0.2.0 — unreleased
 
 The default model was dead: OpenRouter retired `poolside/laguna-s-2.1:free`

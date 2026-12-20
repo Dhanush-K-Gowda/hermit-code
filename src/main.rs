@@ -44,6 +44,10 @@ struct Cli {
     /// With -p, print a final machine-readable JSON summary line (outcome, steps, tokens)
     #[arg(long)]
     json: bool,
+    /// Use a local model server (Ollama, llama.cpp, LM Studio): auto-detected,
+    /// no API key, no cloud fallback. Optionally name the model.
+    #[arg(long, value_name = "MODEL", num_args = 0..=1, conflicts_with = "model")]
+    local: Option<Option<String>>,
 }
 
 fn main() {
@@ -85,6 +89,13 @@ async fn run(cli: Cli) -> Result<i32> {
     }
     if let Some(n) = cli.max_steps {
         s.max_steps = n;
+    }
+    if let Some(local_model) = &cli.local {
+        let c = hermit::local::apply(&mut s, local_model.as_deref()).await?;
+        hermit::ui::notice(&format!(
+            "local mode: {} via {} ({}) · context budget {} tokens · nothing leaves this machine",
+            c.model, c.server_name, c.base_url, c.context_budget_tokens
+        ));
     }
     s.yolo = cli.yolo;
     if cli.text_tools {

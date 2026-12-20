@@ -47,6 +47,7 @@ macOS (Apple Silicon and Intel) and Linux (x86_64 and ARM64, static binaries). T
 | ✅ **Checks that it works** | After every change it runs your build and tests, and sends failures back to the model until they pass |
 | 🪶 **Tiny and fast** | One ~6 MB Rust binary, ~5 MB of memory, starts instantly. No Node, Python or TUI framework |
 | 🆓 **Free models** | OpenRouter free models out of the box, with automatic fallback when one is rate-limited. Any OpenAI-compatible API works |
+| 🏠 **Local models** | `hermit --local` auto-detects Ollama, llama.cpp or LM Studio and picks your best coding model. No API key, and no cloud fallback — code never leaves the machine |
 | 🧭 **Plan mode** | Read-only investigation that ends with a plan you approve before anything changes |
 | 🔎 **Sub-agents** | The model hands broad codebase searches to a read-only `explore` helper, so your context stays small |
 | 🖼️ **Images** | Paste a screenshot with Ctrl+V or drag in a file. It's sent to a model that can read images |
@@ -66,6 +67,8 @@ hermit --plan -p "how would you add auth?"
 hermit -c                               # continue the latest session here
 hermit --resume <id>                    # resume a specific session, from any folder
 hermit -m google/gemma-4-31b-it:free    # pick a model
+hermit --local                          # local model server, auto-detected
+hermit --local qwen3-coder:30b          # …or name the local model
 hermit --yolo                           # don't ask before running commands
 hermit -p "task" --json                 # one-shot + JSON summary line (outcome, steps, tokens)
 ```
@@ -78,10 +81,32 @@ In the REPL, type `/` to see every command. Press → or Tab to accept a suggest
 | **Ctrl+V** | Paste an image from the clipboard |
 | `/plan [task\|off]` | Plan mode (read-only, then you approve) |
 | `/model [id]` · `/models [all]` | Switch model · list free models (`(images)` = can read images) |
+| `/local [model]` | Switch to a local model server mid-session |
 | `/todo` · `/memory` · `/remember <fact>` | Task list · saved memory · add a note |
 | `/sessions` · `/resume [n\|id]` | List · resume sessions |
 | `/undo` · `/verify` · `/compact` | Revert last turn · run checks · summarize context |
 | `/clear` · `/cost` · `/exit` | New conversation · token usage · quit (or Ctrl-C twice) |
+
+## Local models
+
+```sh
+ollama pull qwen3-coder   # once; any coding model works
+hermit --local
+```
+
+`--local` probes Ollama (`localhost:11434`), llama.cpp (`llama-server`, `:8080`)
+and LM Studio (`:1234`), lists what each has loaded, and picks the best coding
+model (dedicated coder models first, bigger wins ties; embedding models are
+ignored). Name one explicitly with `hermit --local <model>`, or switch
+mid-session with `/local [model]`.
+
+Local mode needs no API key and **never falls back to a cloud model** — if the
+local server dies, the turn fails instead of sending your code elsewhere. The
+context budget shrinks to fit a local window: ¾ of the window the server
+reports, or 16k tokens when it reports none (set `context_budget_tokens` in
+config to override; for Ollama, also raise its own context, e.g.
+`OLLAMA_CONTEXT_LENGTH=32768`). Small local models without native tool calling
+work through text tool calls, same as cloud ones.
 
 ## Config
 
@@ -94,8 +119,8 @@ vision_model = "google/gemma-4-31b-it:free"   # for images when the main model c
 verify_cmd = "cargo test"                     # override auto-detection
 allow_commands = ["make test"]                # run without asking
 
-# Any OpenAI-compatible provider, e.g. local Ollama:
-# base_url = "http://localhost:11434/v1"
+# Any OpenAI-compatible provider:
+# base_url = "http://localhost:11434/v1"   # e.g. Ollama (or just use --local)
 # model = "qwen3-coder"
 ```
 
