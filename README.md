@@ -206,9 +206,11 @@ The script checks the SHA-256 checksum and installs to `~/.local/bin`. **Uninsta
 multi-file, CLI across Rust/Python/JS/shell): hermit runs each task headless
 per model, and a task passes only if its verify command exits 0 in the edited
 directory. Fallbacks are disabled during evals so results are attributable to
-the model under test. Results table: **run pending** — see
-[evals/README.md](evals/README.md) for methodology, caveats, and how to run
-it (needs a free OpenRouter key, or a local Ollama via `--base-url`).
+the model under test. First result (2026-12-21):
+`z-ai/glm-5.3:free` passed **20/20**, median 21 s and ~12k tokens per task;
+other models pending. See [evals/README.md](evals/README.md) for methodology,
+caveats and how to run it (free OpenRouter key, or a local Ollama via
+`--base-url`).
 
 ## Development
 

@@ -52,8 +52,42 @@ class Summarize(unittest.TestCase):
              "prompt_tokens": None, "completion_tokens": None},
         ]
         table = run_evals.summarize(results)
-        self.assertIn("| `m1` | 1/2 | 15.0 | 250 |", table)
-        self.assertIn("| `m2` | 1/1 | 5.0 | - |", table)
+        self.assertIn("| `m1` | 1/2 | 0 | 15.0 | 250 |", table)
+        self.assertIn("| `m2` | 1/1 | 0 | 5.0 | - |", table)
+
+    def test_errors_excluded_from_pass_rate(self):
+        results = [
+            {"model": "m", "passed": True, "error": None, "wall_seconds": 10.0,
+             "prompt_tokens": 1, "completion_tokens": 1},
+            {"model": "m", "passed": False, "error": "hermit exited 2",
+             "wall_seconds": 0.0, "prompt_tokens": None, "completion_tokens": None},
+        ]
+        self.assertIn("| `m` | 1/1 | 1 | 10.0 | 2 |", run_evals.summarize(results))
+
+
+class HarnessErrors(unittest.TestCase):
+    def run_with_bin(self, script):
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "hermit"
+            fake.write_text("#!/bin/sh\n" + script)
+            fake.chmod(0o755)
+            task = run_evals.load_tasks(["py-lru-cache"])[0]
+            return run_evals.run_one(task, "m", str(fake), None, 30)
+
+    def test_crash_without_summary_is_error_not_model_fail(self):
+        r = self.run_with_bin("echo \"error: unexpected argument '--json' found\" >&2; exit 2\n")
+        self.assertFalse(r["passed"])
+        self.assertIn("unexpected argument", r["error"])
+
+    def test_missing_binary_is_error(self):
+        task = run_evals.load_tasks(["py-lru-cache"])[0]
+        r = run_evals.run_one(task, "m", "/nonexistent/hermit", None, 30)
+        self.assertIn("not found", r["error"])
+
+    def test_normal_run_has_no_error(self):
+        r = self.run_with_bin('echo \'{"outcome":"done","steps":1,"prompt_tokens":1,"completion_tokens":1}\'\n')
+        self.assertIsNone(r["error"])
+        self.assertFalse(r["passed"])  # did nothing, so verify fails: a real model fail
 
 
 class TaskCatalogue(unittest.TestCase):

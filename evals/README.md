@@ -7,15 +7,20 @@ edited — hermit's own exit code and self-report don't count.
 
 ## Results
 
-**Run pending.** No results are published yet; the table below will be filled
-from a real run (`evals/results.json`) once an OpenRouter key is available.
-Nothing here is estimated or mocked.
+Run on 2026-12-21, hermit v0.2.0, one run per task. Raw data:
+[`results-2026-12-21.json`](results-2026-12-21.json).
 
-| Model | Pass | Median wall (s) | Median tokens |
-|---|---|---|---|
-| `z-ai/glm-5.3:free` | — | — | — |
-| `nvidia/nemotron-3-ultra-550b-a55b:free` | — | — | — |
-| `google/gemma-4-31b-it:free` | — | — | — |
+| Model | Pass | Median wall (s) | Median tokens | Median steps |
+|---|---|---|---|---|
+| `z-ai/glm-5.3:free` | **20/20** | 20.9 | 11,794 | 6 |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | pending | — | — | — |
+| `google/gemma-4-31b-it:free` | pending | — | — | — |
+
+glm-5.3 solved every task, 9 of them with hermit's own verify step
+confirming the fix (`outcome=verified`). A perfect score also means this
+task set is at its ceiling for strong models: it confirms basic
+edit/run/verify competence but can't yet rank models or catch small
+regressions. Harder tasks are the next step (see Caveats).
 
 ## Run it
 
@@ -75,6 +80,9 @@ Runner tests: `python3 evals/test_run_evals.py` (stdlib only, like the runner).
   1–2 tasks as noise, not ranking.
 - Tasks are small (one sitting, no large codebase navigation). This measures
   basic edit/run/verify competence, not SWE-bench-style work.
+- Ceiling effect: glm-5.3 scored 20/20, so the current tasks don't separate
+  strong models. Larger refactors, vaguer specs and more files are needed
+  for the benchmark to discriminate.
 - Requires `python3`, `node` (JS tasks), and `cargo` (Rust tasks) on PATH.
 
 ## Tasks

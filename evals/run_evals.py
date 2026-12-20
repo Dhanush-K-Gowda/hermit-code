@@ -100,15 +100,25 @@ def run_one(task, model, hermit_bin, base_url, timeout):
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               timeout=timeout, env=env)
         exit_code, output = proc.returncode, proc.stdout + proc.stderr
+    except FileNotFoundError:
+        exit_code, output = None, f"hermit binary not found: {hermit_bin}"
     except subprocess.TimeoutExpired as e:
         timed_out = True
         exit_code = None
         output = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
     wall = time.monotonic() - start
     summary = parse_json_summary(output)
+    # No --json summary and no timeout means hermit never finished a run:
+    # bad binary/flag, API error (404, 429), crash. That says nothing about
+    # the model, so record it as a harness error instead of a model failure.
+    error = None if (summary or timed_out) else (
+        f"hermit exited {exit_code} without a summary: "
+        + (output.strip().splitlines() or ["(no output)"])[-1][:200])
     passed, verify_out = run_verify(task, workdir)
+    if error:
+        passed = False
     result = {
-        "task": task["id"], "model": model, "passed": passed,
+        "task": task["id"], "model": model, "passed": passed, "error": error,
         "hermit_exit": exit_code, "timed_out": timed_out,
         "wall_seconds": round(wall, 1),
         "outcome": summary.get("outcome"),
@@ -150,18 +160,21 @@ def check_tasks(tasks):
 
 
 def summarize(results):
-    lines = ["| Model | Pass | Median wall (s) | Median tokens |",
-             "|---|---|---|---|"]
+    """Pass rate counts only scored runs; harness errors are shown separately
+    so a broken run can't masquerade as a weak model."""
+    lines = ["| Model | Pass | Errors | Median wall (s) | Median tokens |",
+             "|---|---|---|---|---|"]
     models = sorted({r["model"] for r in results})
     for model in models:
-        rs = [r for r in results if r["model"] == model]
+        rs = [r for r in results if r["model"] == model and not r.get("error")]
+        errors = sum(1 for r in results if r["model"] == model and r.get("error"))
         passed = sum(1 for r in rs if r["passed"])
         walls = [r["wall_seconds"] for r in rs]
         tokens = [(r["prompt_tokens"] or 0) + (r["completion_tokens"] or 0)
                   for r in rs if r["prompt_tokens"] is not None]
         med_wall = f"{statistics.median(walls):.1f}" if walls else "-"
         med_tok = f"{int(statistics.median(tokens))}" if tokens else "-"
-        lines.append(f"| `{model}` | {passed}/{len(rs)} | {med_wall} | {med_tok} |")
+        lines.append(f"| `{model}` | {passed}/{len(rs)} | {errors} | {med_wall} | {med_tok} |")
     return "\n".join(lines)
 
 
@@ -176,6 +189,9 @@ def main(argv=None):
     ap.add_argument("--out", default=str(EVALS_DIR / "results.json"))
     ap.add_argument("--resume", action="store_true",
                     help="skip task x model pairs already in --out")
+    ap.add_argument("--max-rate-limited", type=int, default=3,
+                    help="stop after this many 429 errors in a row (quota is gone; "
+                         "rerun later with --resume). 0 = never stop")
     ap.add_argument("--check", action="store_true",
                     help="only verify starter-fails / solution-passes for each task")
     args = ap.parse_args(argv)
@@ -191,24 +207,43 @@ def main(argv=None):
     done = set()
     if args.resume and Path(args.out).exists():
         results = json.loads(Path(args.out).read_text()).get("results", [])
+        # Errored runs get retried; only scored runs count as done.
+        results = [r for r in results if not r.get("error")]
         done = {(r["task"], r["model"]) for r in results}
 
-    for model in models:
-        for task in tasks:
-            if (task["id"], model) in done:
-                print(f"skip {model} {task['id']} (already recorded)")
-                continue
-            print(f"run  {model} {task['id']} ...", flush=True)
-            result = run_one(task, model, args.hermit_bin, args.base_url, args.timeout)
-            results.append(result)
-            print(f"     {'PASS' if result['passed'] else 'fail'} "
-                  f"({result['wall_seconds']}s, outcome={result['outcome']})")
-            # Write after every run so a rate-limit death loses nothing.
-            Path(args.out).write_text(json.dumps(
-                {"results": results}, indent=2) + "\n")
+    rate_limited = 0
+    try:
+        for model in models:
+            for task in tasks:
+                if (task["id"], model) in done:
+                    continue
+                print(f"run  {model} {task['id']} ...", flush=True)
+                result = run_one(task, model, args.hermit_bin, args.base_url, args.timeout)
+                results.append(result)
+                status = "ERROR" if result["error"] else ("PASS" if result["passed"] else "fail")
+                print(f"     {status} ({result['wall_seconds']}s, outcome={result['outcome']})")
+                if result["error"]:
+                    print(f"     {result['error']}")
+                # Write after every run so a rate-limit death loses nothing.
+                Path(args.out).write_text(json.dumps(
+                    {"results": results}, indent=2) + "\n")
+                is_429 = bool(result["error"]) and "429" in result["error"]
+                rate_limited = rate_limited + 1 if is_429 else 0
+                if args.max_rate_limited and rate_limited >= args.max_rate_limited:
+                    print(f"\nstopping: {rate_limited} rate-limited runs in a row. "
+                          "Rerun later with --resume.")
+                    raise StopIteration
+    except (KeyboardInterrupt, StopIteration) as e:
+        if isinstance(e, KeyboardInterrupt):
+            print("\ninterrupted; completed runs are saved, rerun with --resume")
 
     print("\n" + summarize(results))
     print(f"\nFull results: {args.out}")
+    errored = sum(1 for r in results if r.get("error"))
+    if errored:
+        print(f"{errored} run(s) hit harness errors (not scored); "
+              "fix the cause and rerun with --resume to retry them")
+        return 1
     return 0
 
 
