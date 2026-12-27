@@ -219,13 +219,21 @@ For broad questions ("where is auth handled?", "what would this change touch?") 
 <summary><b>Install options</b></summary>
 
 ```sh
-curl -fsSL …/install.sh | HERMIT_VERSION=v0.2.0 sh              # specific version
+curl -fsSL …/install.sh | HERMIT_VERSION=v0.3.0 sh              # specific version
 curl -fsSL …/install.sh | HERMIT_INSTALL_DIR=/usr/local/bin sh  # other location
 cargo install --git https://github.com/Dhanush-K-Gowda/hermit-code  # from source
 ```
 
 The script checks the SHA-256 checksum and installs to `~/.local/bin`. **Uninstall:** `rm ~/.local/bin/hermit`, plus `rm -rf ~/.config/hermit` to remove config, memory and sessions. Windows isn't supported.
 </details>
+
+## Design choices
+
+- **Single static binary, no TUI framework (~6 MB, ~5 MB RAM):** plain ANSI streaming and `rustyline` keep startup instant with zero Node or Python runtime overhead.
+- **`--local` fails closed instead of falling back to cloud:** if Ollama, `llama.cpp`, or LM Studio goes down, the turn fails rather than silently sending local code to a remote provider.
+- **Text-based tool-call fallback:** models that reject native tool schemas — or local models that drop long `write_file` payloads — automatically switch to `<tool_call>{json}</tool_call>` blocks and retry.
+- **Project-native verification loop:** rather than trusting model self-checks, edits run the repo's own build/test command (`cargo test`, `pytest`, `go test`, `npm test`) and feed failures back up to `max_fix_attempts`.
+- **Bounded read-only `explore` sub-agent:** broad codebase searches run in an isolated read-only context capped at 25 steps and a 12 KB report so search output doesn't crowd the main window.
 
 ## Evals
 
@@ -244,7 +252,7 @@ caveats and how to run it (free OpenRouter key, or a local Ollama via
 ```sh
 cargo test                     # unit + end-to-end tests (mock model server)
 cargo clippy --all-targets
-git tag v0.2.0 && git push origin v0.2.0   # release: builds and publishes binaries
+git tag v0.3.0 && git push origin v0.3.0   # release: builds and publishes binaries
 ```
 
 <details>
