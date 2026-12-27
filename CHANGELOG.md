@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-27
 
 ### Added
 
@@ -9,6 +9,9 @@
   and no cloud fallback. `/local [model]` switches mid-session; `/models`
   lists local models in local mode. Context budget scales to the local
   model's reported window (16k tokens when unreported).
+- Eval benchmark suite (`evals/`): 20 coding tasks across Rust, Python, JS
+  and shell with `run_evals.py` and a deterministic mock harness; first
+  baseline (`z-ai/glm-5.3:free`) passed 20/20.
 - Live thinking: reasoning models' thinking streams dimmed (Ollama/OpenRouter
   `reasoning`, llama.cpp/vLLM/DeepSeek `reasoning_content`) instead of a silent
   spinner. Never kept in history. `show_thinking = false` hides it;
@@ -25,7 +28,7 @@
 - Local mode allows 15 minutes of server silence (was 3): Ollama sends a tool
   call only once it is complete, so writing a large file timed out mid-turn.
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-19
 
 The default model was dead: OpenRouter retired `poolside/laguna-s-2.1:free`
 and `nvidia/nemotron-3-super-120b-a12b:free`, and a 404 from the provider
